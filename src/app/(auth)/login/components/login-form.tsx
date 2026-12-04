@@ -25,6 +25,12 @@ export const LoginForm = () => {
   const [factors, setFactors] = useState<{ id: string; name?: string }[]>([]);
   const [factorId, setFactorId] = useState("");
   const [code, setCode] = useState("");
+  const [setupRequired, setSetupRequired] = useState(false);
+  const [enrollment, setEnrollment] = useState<{
+    qrCode?: string;
+    secret: string;
+  } | null>(null);
+  const authenticating = setupRequired || Boolean(factorId);
 
   const {
     register,
@@ -36,7 +42,7 @@ export const LoginForm = () => {
   });
 
   const onSubmit: SubmitHandler<LoginFormInputs> = async (data) => {
-    if (factors.length && !/^\d{6}$/.test(code)) {
+    if (factorId && !/^\d{6}$/.test(code)) {
       toast.error("Enter the six-digit code from your authenticator.");
       return;
     }
@@ -49,7 +55,11 @@ export const LoginForm = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...data,
-          ...(factorId ? { code: { factorId, value: code } } : {}),
+          ...(factorId
+            ? { code: { factorId, value: code } }
+            : setupRequired
+              ? { setup: true }
+              : {}),
         }),
       });
 
@@ -59,17 +69,37 @@ export const LoginForm = () => {
       if (!res.ok) {
         toast.error(result.message || "An error occurred");
       } else if (result.status === "mfa_required" && result.factors?.length) {
+        setSetupRequired(false);
+        setEnrollment(null);
         setFactors(result.factors);
         setFactorId(result.factors[0].id);
         setCode("");
+      } else if (result.status === "setup_required") {
+        setSetupRequired(true);
+      } else if (
+        result.status === "setup_verification_required" &&
+        typeof result.factorId === "string" &&
+        typeof result.secret === "string"
+      ) {
+        const prefix = "data:image/svg+xml;utf-8,";
+        const qrCode =
+          typeof result.qrCode === "string" && result.qrCode.startsWith(prefix)
+            ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(result.qrCode.slice(prefix.length))}`
+            : undefined;
+        setEnrollment({ qrCode, secret: result.secret });
+        setSetupRequired(false);
+        setFactorId(result.factorId);
+        setCode("");
       } else if (result.status === "authenticated") {
         resetField("password");
+        setEnrollment(null);
+        setCode("");
         toast.success("Login successful! Redirecting...");
         router.push("/dashboard");
       } else {
         toast.error("The server did not complete sign-in.");
       }
-    } catch (error) {
+    } catch {
       toast.dismiss();
       toast.error("Failed to connect to the server.");
     } finally {
@@ -110,7 +140,7 @@ export const LoginForm = () => {
               <input
                 type="email"
                 placeholder="admin@healthpal.com"
-                readOnly={factors.length > 0}
+                readOnly={authenticating}
                 className={`input input-bordered w-full ${errors.email ? "input-error" : ""}`}
                 {...register("email")}
               />
@@ -142,7 +172,7 @@ export const LoginForm = () => {
                 <input
                   type={showPassword ? "text" : "password"}
                   placeholder="Enter your password"
-                  readOnly={factors.length > 0}
+                  readOnly={authenticating}
                   className={`input input-bordered w-full pr-10 ${errors.password ? "input-error" : ""}`}
                   {...register("password")}
                 />
@@ -167,7 +197,35 @@ export const LoginForm = () => {
               )}
             </div>
 
-            {factors.length > 0 && (
+            {setupRequired && (
+              <p>
+                Set up an authenticator app to finish signing in. You only need
+                to do this once.
+              </p>
+            )}
+            {enrollment && (
+              <div className="rounded-lg border border-base-300 p-4">
+                <p>
+                  Scan this QR code in your authenticator app, then enter the
+                  current six-digit code.
+                </p>
+                {enrollment.qrCode && (
+                  <Image
+                    src={enrollment.qrCode}
+                    alt="Scan this QR code in your authenticator app"
+                    width={176}
+                    height={176}
+                    unoptimized
+                    className="mx-auto my-3 rounded bg-white p-2"
+                  />
+                )}
+                <details>
+                  <summary>Enter the setup key manually</summary>
+                  <code className="break-all">{enrollment.secret}</code>
+                </details>
+              </div>
+            )}
+            {factorId && (
               <>
                 {factors.length > 1 && (
                   <label className="form-control gap-2">
@@ -213,13 +271,15 @@ export const LoginForm = () => {
             >
               {isSubmitting ? (
                 <span className="loading loading-spinner"></span>
-              ) : factors.length ? (
+              ) : factorId ? (
                 "Verify code"
+              ) : setupRequired ? (
+                "Set up authenticator"
               ) : (
                 "Sign In"
               )}
             </button>
-            {factors.length > 0 && (
+            {authenticating && (
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -228,6 +288,8 @@ export const LoginForm = () => {
                   setFactors([]);
                   setFactorId("");
                   setCode("");
+                  setSetupRequired(false);
+                  setEnrollment(null);
                   resetField("password");
                 }}
               >

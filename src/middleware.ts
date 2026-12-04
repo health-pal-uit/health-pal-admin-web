@@ -28,8 +28,9 @@ export async function middleware(request: NextRequest) {
   if (
     pathname === "/login" ||
     pathname === "/api/auth/login" ||
+    pathname === "/icon.png" ||
     pathname.startsWith("/_next") ||
-    pathname.startsWith("/image")
+    pathname.startsWith("/image/")
   ) {
     return NextResponse.next();
   }
