@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { email, password, code } = body;
+    const { email, password, code, setup } = body;
 
     const baseUrl = process.env.BACKEND_API_URL;
 
@@ -21,9 +21,20 @@ export async function POST(request: Request) {
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ email, password, code }),
+      body: JSON.stringify({ email, password, code, setup }),
       cache: "no-store",
+      signal: AbortSignal.timeout(10000),
     });
+
+    if (apiRes.status === 404) {
+      return NextResponse.json(
+        {
+          message:
+            "The running backend does not have Admin MFA enabled. Update and restart the backend.",
+        },
+        { status: 503 },
+      );
+    }
 
     const data = await apiRes.json();
 
@@ -34,10 +45,25 @@ export async function POST(request: Request) {
       );
     }
 
-    if (data.data?.status === "mfa_required") {
-      const response = NextResponse.json({
-        status: "mfa_required",
-        factors: data.data.factors,
+    const next = data.data;
+    if (
+      next?.status === "mfa_required" ||
+      next?.status === "setup_required" ||
+      next?.status === "setup_verification_required"
+    ) {
+      const results = {
+        status: next.status,
+        ...(next.status === "mfa_required" ? { factors: next.factors } : {}),
+        ...(next.status === "setup_verification_required"
+          ? {
+              factorId: next.factorId,
+              qrCode: next.qrCode,
+              secret: next.secret,
+            }
+          : {}),
+      };
+      const response = NextResponse.json(results, {
+        headers: { "Cache-Control": "no-store" },
       });
       response.cookies.delete("auth_token");
       return response;
@@ -60,7 +86,7 @@ export async function POST(request: Request) {
 
     const response = NextResponse.json(
       { status: "authenticated", message: "Login successful" },
-      { status: 200 },
+      { status: 200, headers: { "Cache-Control": "no-store" } },
     );
 
     response.cookies.set("auth_token", token, {
@@ -72,12 +98,12 @@ export async function POST(request: Request) {
     });
 
     return response;
-  } catch (error) {
-    console.error("Login Proxy Error:", error);
-
+  } catch {
     return NextResponse.json(
-      { message: "Internal server error" },
-      { status: 500 },
+      {
+        message: "Admin sign-in is temporarily unavailable. Please try again.",
+      },
+      { status: 503 },
     );
   }
 }
