@@ -13,6 +13,7 @@ import {
   ChartColumnBig,
   Bell,
   Briefcase,
+  ScanLine,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -38,6 +39,12 @@ const menuItems = [
     label: "Ingredients",
     icon: Apple,
     href: "/ingredients",
+  },
+  {
+    id: "food-recognition",
+    label: "Food Recognition",
+    icon: ScanLine,
+    href: "/food-recognition",
   },
   {
     id: "activities",

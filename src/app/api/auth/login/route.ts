@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { email, password } = body;
+    const { email, password, code } = body;
 
     const baseUrl = process.env.BACKEND_API_URL;
 
@@ -16,12 +16,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const apiRes = await fetch(`${baseUrl}/auth/login`, {
+    const apiRes = await fetch(`${baseUrl}/auth/admin/login`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, code }),
+      cache: "no-store",
     });
 
     const data = await apiRes.json();
@@ -29,13 +30,28 @@ export async function POST(request: Request) {
     if (!apiRes.ok || data.statusCode !== 200) {
       return NextResponse.json(
         { message: data.message || "Login failed" },
-        { status: data.statusCode || 401 },
+        { status: apiRes.ok ? 502 : apiRes.status },
       );
     }
 
-    const token = data.data.token;
+    if (data.data?.status === "mfa_required") {
+      const response = NextResponse.json({
+        status: "mfa_required",
+        factors: data.data.factors,
+      });
+      response.cookies.delete("auth_token");
+      return response;
+    }
 
-    if (!token) {
+    const { token, expiresIn, status } = data.data ?? {};
+    if (
+      status !== "authenticated" ||
+      !code ||
+      typeof token !== "string" ||
+      !token ||
+      !Number.isInteger(expiresIn) ||
+      expiresIn <= 0
+    ) {
       return NextResponse.json(
         { message: "Token not found in response" },
         { status: 500 },
@@ -43,14 +59,15 @@ export async function POST(request: Request) {
     }
 
     const response = NextResponse.json(
-      { message: "Login successful" },
+      { status: "authenticated", message: "Login successful" },
       { status: 200 },
     );
 
     response.cookies.set("auth_token", token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
-      maxAge: 60 * 60 * 24 * 7,
+      sameSite: "lax",
+      maxAge: expiresIn,
       path: "/",
     });
 
