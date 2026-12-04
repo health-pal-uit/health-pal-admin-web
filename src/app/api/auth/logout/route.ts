@@ -25,8 +25,8 @@ export async function GET(request: Request) {
       );
     }
 
-    const apiRes = await fetch(`${baseUrl}/auth/logout`, {
-      method: "GET",
+    const apiRes = await fetch(`${baseUrl}/auth/admin/logout`, {
+      method: "POST",
       headers: {
         Authorization: `Bearer ${authToken}`,
         "Content-Type": "application/json",

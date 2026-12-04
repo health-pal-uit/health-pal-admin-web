@@ -22,16 +22,24 @@ export const LoginForm = () => {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [factors, setFactors] = useState<{ id: string; name?: string }[]>([]);
+  const [factorId, setFactorId] = useState("");
+  const [code, setCode] = useState("");
 
   const {
     register,
     handleSubmit,
+    resetField,
     formState: { errors },
   } = useForm<LoginFormInputs>({
     resolver: zodResolver(loginSchema),
   });
 
   const onSubmit: SubmitHandler<LoginFormInputs> = async (data) => {
+    if (factors.length && !/^\d{6}$/.test(code)) {
+      toast.error("Enter the six-digit code from your authenticator.");
+      return;
+    }
     setIsSubmitting(true);
     toast.loading("Signing in...");
 
@@ -39,7 +47,10 @@ export const LoginForm = () => {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({
+          ...data,
+          ...(factorId ? { code: { factorId, value: code } } : {}),
+        }),
       });
 
       const result = await res.json();
@@ -47,9 +58,16 @@ export const LoginForm = () => {
 
       if (!res.ok) {
         toast.error(result.message || "An error occurred");
-      } else {
+      } else if (result.status === "mfa_required" && result.factors?.length) {
+        setFactors(result.factors);
+        setFactorId(result.factors[0].id);
+        setCode("");
+      } else if (result.status === "authenticated") {
+        resetField("password");
         toast.success("Login successful! Redirecting...");
         router.push("/dashboard");
+      } else {
+        toast.error("The server did not complete sign-in.");
       }
     } catch (error) {
       toast.dismiss();
@@ -92,6 +110,7 @@ export const LoginForm = () => {
               <input
                 type="email"
                 placeholder="admin@healthpal.com"
+                readOnly={factors.length > 0}
                 className={`input input-bordered w-full ${errors.email ? "input-error" : ""}`}
                 {...register("email")}
               />
@@ -123,6 +142,7 @@ export const LoginForm = () => {
                 <input
                   type={showPassword ? "text" : "password"}
                   placeholder="Enter your password"
+                  readOnly={factors.length > 0}
                   className={`input input-bordered w-full pr-10 ${errors.password ? "input-error" : ""}`}
                   {...register("password")}
                 />
@@ -147,6 +167,45 @@ export const LoginForm = () => {
               )}
             </div>
 
+            {factors.length > 0 && (
+              <>
+                {factors.length > 1 && (
+                  <label className="form-control gap-2">
+                    <span className="label-text">Authenticator</span>
+                    <select
+                      className="select select-bordered w-full"
+                      value={factorId}
+                      onChange={(event) => {
+                        setFactorId(event.target.value);
+                        setCode("");
+                      }}
+                    >
+                      {factors.map((factor, index) => (
+                        <option key={factor.id} value={factor.id}>
+                          {factor.name || `Authenticator ${index + 1}`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <label className="form-control gap-2">
+                  <span className="label-text">Authenticator code</span>
+                  <input
+                    className="input input-bordered w-full"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    required
+                    value={code}
+                    onChange={(event) =>
+                      setCode(event.target.value.replace(/\D/g, ""))
+                    }
+                  />
+                </label>
+              </>
+            )}
+
             <button
               type="submit"
               className="btn btn-primary w-full mt-4"
@@ -154,10 +213,27 @@ export const LoginForm = () => {
             >
               {isSubmitting ? (
                 <span className="loading loading-spinner"></span>
+              ) : factors.length ? (
+                "Verify code"
               ) : (
                 "Sign In"
               )}
             </button>
+            {factors.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={isSubmitting}
+                onClick={() => {
+                  setFactors([]);
+                  setFactorId("");
+                  setCode("");
+                  resetField("password");
+                }}
+              >
+                Back to sign in
+              </button>
+            )}
           </form>
 
           <div className="mt-4 text-xs text-base-content/60">
